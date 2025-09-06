@@ -1,0 +1,827 @@
+local repo = 'https://raw.githubusercontent.com/violin-suzutsuki/LinoriaLib/main/'
+
+local Library = loadstring(game:HttpGet(repo .. 'Library.lua'))()
+local ThemeManager = loadstring(game:HttpGet(repo .. 'addons/ThemeManager.lua'))()
+local SaveManager = loadstring(game:HttpGet(repo .. 'addons/SaveManager.lua'))()
+
+local Window = Library:CreateWindow({
+    Title = 'Footsmelling OPEN SOURCE',
+    Center = true,
+    AutoShow = true,
+    TabPadding = 8,
+    MenuFadeTime = 0.2
+})
+
+-- Tabs
+local Tabs = {
+    Main = Window:AddTab('Main'),
+    ['UI Settings'] = Window:AddTab('UI Settings'),
+}
+
+local LeftGroupBox = Tabs.Main:AddLeftGroupbox('Farming Settings')
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+
+local LocalPlayer = Players.LocalPlayer
+local Character = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+local HumanoidRootPart = Character:WaitForChild("HumanoidRootPart")
+
+local LightAttackRemote = Workspace.Entities:FindFirstChild(LocalPlayer.Name) 
+    and Workspace.Entities[LocalPlayer.Name].CharacterHandler.Remotes:WaitForChild("LightAttack")
+local ExecuteRemote = Character:WaitForChild("CharacterHandler"):WaitForChild("Remotes"):WaitForChild("Execute")
+
+local AutoFarmEnabled = false
+local GripShinigami = false
+local HoverHeight = 10
+local FixedSpeed = 95
+local SelectedEntity = nil
+
+local function getBaseName(name)
+    return name:match("^[^_%d]+") or name
+end
+
+local function getGroupedEntities()
+    if not Workspace:FindFirstChild("Entities") then return {} end
+    local grouped = {}
+    for _, entity in pairs(Workspace.Entities:GetChildren()) do
+        local humanoid = entity:FindFirstChildOfClass("Humanoid")
+        if humanoid and humanoid.Health > 0 then
+            local baseName = getBaseName(entity.Name)
+            if not baseName:find("Dummy") and not Players:FindFirstChild(entity.Name) then
+                grouped[baseName] = true
+            end
+        end
+    end
+    local list = {}
+    for name in pairs(grouped) do
+        table.insert(list, name)
+    end
+    table.sort(list)
+    return list
+end
+
+LeftGroupBox:AddDropdown('EntityDropdown', {
+    Values = getGroupedEntities(),
+    Default = 1,
+    Multi = false,
+    Text = 'Entity',
+    Tooltip = 'Select entity for autofarm',
+    Callback = function(Value)
+        SelectedEntity = Value
+    end
+})
+
+LeftGroupBox:AddToggle('AutoFarmToggle', {
+    Text = 'Enable AutoFarm',
+    Default = false,
+    Callback = function(Value)
+        AutoFarmEnabled = Value
+        HumanoidRootPart.Anchored = Value
+    end
+})
+
+LeftGroupBox:AddToggle('GripShinigamiToggle', {
+    Text = 'Grip Shinigami',
+    Default = false,
+    Callback = function(Value)
+        GripShinigami = Value
+    end
+})
+
+LeftGroupBox:AddSlider('HoverSlider', {
+    Text = 'Distance Above Mob',
+    Default = HoverHeight,
+    Min = 5,
+    Max = 50,
+    Rounding = 0,
+    Callback = function(Value)
+        HoverHeight = Value
+    end
+})
+
+local LastExecute = 0
+RunService.Heartbeat:Connect(function(delta)
+    if not AutoFarmEnabled then
+        HumanoidRootPart.Anchored = false
+        return
+    end
+
+    local entityNames = getGroupedEntities()
+    if Options.EntityDropdown then
+        Options.EntityDropdown:SetValues(entityNames)
+        if not table.find(entityNames, SelectedEntity) and #entityNames > 0 then
+            SelectedEntity = entityNames[1]
+            Options.EntityDropdown:SetValue(SelectedEntity)
+        end
+    end
+
+    local closestEntity
+    local shortestDistance = math.huge
+    if Workspace:FindFirstChild("Entities") then
+        for _, entity in pairs(Workspace.Entities:GetChildren()) do
+            local humanoid = entity:FindFirstChildOfClass("Humanoid")
+            local hrp = entity:FindFirstChild("HumanoidRootPart")
+            if humanoid and hrp and getBaseName(entity.Name) == SelectedEntity then
+                if humanoid.Health > 0 or getBaseName(entity.Name) == "Shinigami" then
+                    local distance = (HumanoidRootPart.Position - hrp.Position).Magnitude
+                    if distance < shortestDistance then
+                        shortestDistance = distance
+                        closestEntity = entity
+                    end
+                end
+            end
+        end
+    end
+
+    if closestEntity then
+        local humanoid = closestEntity:FindFirstChildOfClass("Humanoid")
+        local targetHRP = closestEntity:FindFirstChild("HumanoidRootPart")
+        if humanoid and targetHRP then
+            if GripShinigami and getBaseName(closestEntity.Name) == "Shinigami" and humanoid.Health <= 0 then
+                if tick() - LastExecute > 4 then
+                    LastExecute = tick()
+                    HumanoidRootPart.CFrame = CFrame.new(targetHRP.Position + Vector3.new(0, 3, 0), targetHRP.Position)
+                    task.wait(0.5)
+                    ExecuteRemote:FireServer()
+                end
+                return
+            end
+
+            local targetPos = targetHRP.Position + Vector3.new(0, HoverHeight, 0)
+            local currentPos = HumanoidRootPart.Position
+            local direction = Vector3.new(targetPos.X, 0, targetPos.Z) - Vector3.new(currentPos.X, 0, currentPos.Z)
+            local moveStep = direction.Magnitude > 0 and direction.Unit * math.min(direction.Magnitude, FixedSpeed * delta) or Vector3.new(0,0,0)
+            local newPos = currentPos + Vector3.new(moveStep.X, targetPos.Y - currentPos.Y, moveStep.Z)
+
+            HumanoidRootPart.CFrame = CFrame.new(newPos, targetHRP.Position)
+
+            if LightAttackRemote and humanoid.Health > 0 then
+                LightAttackRemote:FireServer()
+            end
+        end
+    else
+        HumanoidRootPart.Anchored = false
+    end
+end)
+
+
+local LeftGroupBox = Tabs.Main:AddLeftGroupbox('Hell Progression')
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+local TweenService = game:GetService("TweenService")
+
+local LocalPlayer = Players.LocalPlayer
+local Character = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+local HumanoidRootPart = Character:WaitForChild("HumanoidRootPart")
+local CharacterHandler = Character:WaitForChild("CharacterHandler")
+local LightAttackRemote = Workspace.Entities:FindFirstChild(LocalPlayer.Name) 
+    and CharacterHandler.Remotes:WaitForChild("LightAttack")
+local ExecuteRemote = CharacterHandler.Remotes:WaitForChild("Execute")
+
+local AutoFarmEnabled = false
+local IgnoreShinigami = false
+local GripShinigami = false
+local TargetNames = { "LavaGuy", "Shinigami" }
+local HoverHeight = 10
+local FollowSpeed = 95
+
+LeftGroupBox:AddToggle('AutoFarmToggle', {
+    Text = 'Farm Hell',
+    Default = false,
+    Tooltip = 'Follows LavaGuy/Shinigami and attacks',
+    Callback = function(Value)
+        AutoFarmEnabled = Value
+    end
+})
+
+LeftGroupBox:AddToggle('IgnoreShinigami', {
+    Text = 'Ignore Shinigami',
+    Default = false,
+    Tooltip = 'Toggle to ignore Shinigami while farming',
+    Callback = function(Value)
+        IgnoreShinigami = Value
+    end
+})
+
+LeftGroupBox:AddToggle('GripShinigami', {
+    Text = 'Grip Shinigami',
+    Default = false,
+    Tooltip = 'Automatically grips Shinigami after death',
+    Callback = function(Value)
+        GripShinigami = Value
+    end
+})
+
+LeftGroupBox:AddSlider('HoverSlider', {
+    Text = 'Distance Above Mob',
+    Default = HoverHeight,
+    Min = 5,
+    Max = 50,
+    Rounding = 0,
+    Callback = function(Value)
+        HoverHeight = Value
+    end
+})
+
+local function getClosestTarget()
+    local closestEntity
+    local shortestDistance = math.huge
+    if not Workspace:FindFirstChild("Entities") then return nil end
+    for _, entity in pairs(Workspace.Entities:GetChildren()) do
+        local name = entity.Name
+        local isTarget = false
+        for _, target in ipairs(TargetNames) do
+            if name:find(target) then
+                if not (IgnoreShinigami and target == "Shinigami") then
+                    isTarget = true
+                end
+                break
+            end
+        end
+        if isTarget and entity:FindFirstChild("HumanoidRootPart") then
+            local humanoid = entity:FindFirstChildOfClass("Humanoid")
+            if humanoid and humanoid.Health > 0 then
+                local distance = (HumanoidRootPart.Position - entity.HumanoidRootPart.Position).Magnitude
+                if distance < shortestDistance then
+                    shortestDistance = distance
+                    closestEntity = entity
+                end
+            end
+        end
+    end
+    return closestEntity
+end
+
+local function farmShinigami(entity)
+    if not GripShinigami or IgnoreShinigami then return end
+    task.spawn(function()
+        if not entity then return end
+        while entity.Parent and entity:FindFirstChildOfClass("Humanoid") and entity.Humanoid.Health > 0 do
+            task.wait(0.1)
+        end
+        if entity.Parent then
+            local bodyPos = entity:FindFirstChild("HumanoidRootPart")
+            if bodyPos then
+                HumanoidRootPart.Anchored = true
+                HumanoidRootPart.CFrame = CFrame.new(bodyPos.Position + Vector3.new(0, 3, 0), bodyPos.Position)
+                while entity.Parent do
+                    ExecuteRemote:FireServer()
+                    task.wait(4)
+                end
+                HumanoidRootPart.Anchored = false
+            end
+        end
+    end)
+end
+
+local currentTween
+RunService.Heartbeat:Connect(function(delta)
+    if AutoFarmEnabled then
+        local target = getClosestTarget()
+        if target and target:FindFirstChild("HumanoidRootPart") then
+            local targetHRP = target.HumanoidRootPart
+            local goalCFrame = CFrame.new(targetHRP.Position + Vector3.new(0, HoverHeight, 0), targetHRP.Position)
+            if currentTween then
+                currentTween:Cancel()
+            end
+            currentTween = TweenService:Create(
+                HumanoidRootPart,
+                TweenInfo.new(1/FollowSpeed, Enum.EasingStyle.Linear, Enum.EasingDirection.Out),
+                {CFrame = goalCFrame}
+            )
+            currentTween:Play()
+
+            if LightAttackRemote then
+                LightAttackRemote:FireServer()
+            end
+
+            if target.Name:find("Shinigami") then
+                farmShinigami(target)
+            end
+        else
+            if currentTween then
+                currentTween:Cancel()
+                currentTween = nil
+            end
+            HumanoidRootPart.Anchored = false
+        end
+    else
+        if currentTween then
+            currentTween:Cancel()
+            currentTween = nil
+        end
+        HumanoidRootPart.Anchored = false
+    end
+end)
+
+
+local LeftGroupBox = Tabs.Main:AddLeftGroupbox('Script Exclusives')
+
+
+local Players = game:GetService("Players")
+local LocalPlayer = Players.LocalPlayer
+local AttackBufferEnabled = false
+local SpeedMultiplier = 10
+
+LeftGroupBox:AddToggle('AttackBuffer', {
+    Text = 'M1 Buffer',
+    Default = false,
+    Tooltip = 'Speeds up all non-locomotion animations',
+    Callback = function(Value)
+        AttackBufferEnabled = Value
+
+        local function bufferAnimations(character)
+            local humanoid = character:FindFirstChildOfClass("Humanoid")
+            if not humanoid then return end
+
+            humanoid.AnimationPlayed:Connect(function(track)
+                if not AttackBufferEnabled then return end
+                local anim = track.Animation
+                if anim and anim:IsDescendantOf(character:FindFirstChild("Animate")) then
+                    return
+                end
+                track:AdjustSpeed(SpeedMultiplier)
+            end)
+        end
+
+        if LocalPlayer.Character then
+            bufferAnimations(LocalPlayer.Character)
+        end
+
+        LocalPlayer.CharacterAdded:Connect(function(char)
+            bufferAnimations(char)
+        end)
+    end
+})
+
+LeftGroupBox:AddSlider('AttackBufferSpeed', {
+    Text = 'Buffer Speed',
+    Default = SpeedMultiplier,
+    Min = 5,
+    Max = 50,
+    Rounding = 1,
+    Compact = false,
+    Tooltip = 'Adjust how much attack animations are sped up',
+    Callback = function(Value)
+        SpeedMultiplier = Value
+    end
+})
+
+
+
+local RightGroupBox = Tabs.Main:AddRightGroupbox('Combat Settings')
+
+
+local Settings = {
+    Aimbot = false,
+    MaxDistance = 25,
+    FovCircle = false,
+    FovSize = 120,
+    Smoothness = 0,
+    MobCompatibility = false
+}
+
+local FovCircle = Drawing.new("Circle")
+FovCircle.Thickness = 1.5
+FovCircle.NumSides = 50
+FovCircle.Filled = false
+FovCircle.Color = Color3.fromRGB(255, 255, 255)
+FovCircle.Visible = false
+
+local uis = game:GetService("UserInputService")
+local run = game:GetService("RunService")
+local cam = workspace.CurrentCamera
+local localPlayer = game.Players.LocalPlayer
+
+local function GetTarget()
+    local root = localPlayer.Character and localPlayer.Character:FindFirstChild("HumanoidRootPart")
+    if not root then return nil end
+
+    local screenCenter = Vector2.new(cam.ViewportSize.X / 2, cam.ViewportSize.Y / 2)
+    local target, minScreenDist = nil, Settings.FovSize
+
+    for _, player in ipairs(game.Players:GetPlayers()) do
+        if player ~= localPlayer and player.Character then
+            local head = player.Character:FindFirstChild("Head")
+            if head then
+                local worldDist = (head.Position - root.Position).Magnitude
+                if worldDist <= Settings.MaxDistance then
+                    local screenPos, onScreen = cam:WorldToViewportPoint(head.Position)
+                    local screenDist = (Vector2.new(screenPos.X, screenPos.Y) - screenCenter).Magnitude
+                    if onScreen and screenDist <= Settings.FovSize and screenDist <= minScreenDist then
+                        minScreenDist = screenDist
+                        target = player
+                    end
+                end
+            end
+        end
+    end
+
+    if Settings.MobCompatibility and workspace:FindFirstChild("Entities") then
+        for _, entity in ipairs(workspace.Entities:GetChildren()) do
+            if entity:FindFirstChild("HumanoidRootPart") and not game.Players:FindFirstChild(entity.Name) then
+                local worldDist = (entity.HumanoidRootPart.Position - root.Position).Magnitude
+                if worldDist <= Settings.MaxDistance then
+                    local screenPos, onScreen = cam:WorldToViewportPoint(entity.HumanoidRootPart.Position)
+                    local screenDist = (Vector2.new(screenPos.X, screenPos.Y) - screenCenter).Magnitude
+                    if onScreen and screenDist <= Settings.FovSize and screenDist <= minScreenDist then
+                        minScreenDist = screenDist
+                        target = entity
+                    end
+                end
+            end
+        end
+    end
+
+    return target
+end
+
+run.RenderStepped:Connect(function(dt)
+    if not localPlayer.Character then return end
+    FovCircle.Visible = Settings.FovCircle
+    FovCircle.Position = Vector2.new(cam.ViewportSize.X / 2, cam.ViewportSize.Y / 2)
+    FovCircle.Radius = Settings.FovSize
+
+    if not Settings.Aimbot then return end
+    if not uis:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then return end
+
+    local target = GetTarget()
+    if target then
+        local head = target:IsA("Player") and target.Character:FindFirstChild("Head") or target:FindFirstChild("HumanoidRootPart")
+        if head then
+            local direction = (head.Position - cam.CFrame.Position).Unit
+            local targetCFrame = CFrame.new(cam.CFrame.Position, cam.CFrame.Position + direction)
+            if Settings.Smoothness <= 0 then
+                cam.CFrame = targetCFrame
+            else
+                cam.CFrame = cam.CFrame:Lerp(targetCFrame, dt * Settings.Smoothness)
+            end
+        end
+    end
+end)
+
+RightGroupBox:AddToggle('AimbotToggle', {
+    Text = "Toggle Aimbot",
+    Default = false,
+    Tooltip = "Enables aimbot when holding right mouse button",
+    Callback = function(Value)
+        Settings.Aimbot = Value
+    end
+})
+
+RightGroupBox:AddSlider('MaxDistanceSlider', {
+    Text = "Max Distance",
+    Default = Settings.MaxDistance,
+    Min = 0,
+    Max = 1000,
+    Rounding = 1,
+    Compact = false,
+    Tooltip = "Maximum distance to target",
+    Callback = function(Value)
+        Settings.MaxDistance = Value
+    end
+})
+
+RightGroupBox:AddToggle('FovCircleToggle', {
+    Text = "Toggle Fov Circle",
+    Default = Settings.FovCircle,
+    Tooltip = "Shows FOV circle on screen",
+    Callback = function(Value)
+        Settings.FovCircle = Value
+    end
+})
+
+RightGroupBox:AddSlider('FovSizeSlider', {
+    Text = "Fov Size",
+    Default = Settings.FovSize,
+    Min = 0,
+    Max = 500,
+    Rounding = 1,
+    Compact = false,
+    Tooltip = "Size of FOV circle",
+    Callback = function(Value)
+        Settings.FovSize = Value
+    end
+})
+
+RightGroupBox:AddSlider('SmoothnessSlider', {
+    Text = "Smoothness",
+    Default = Settings.Smoothness,
+    Min = 0,
+    Max = 20,
+    Rounding = 1,
+    Compact = false,
+    Tooltip = "Camera smoothness when aiming",
+    Callback = function(Value)
+        Settings.Smoothness = Value
+    end
+})
+
+RightGroupBox:AddToggle('MobCompatibilityToggle', {
+    Text = "Mob Compatibility",
+    Default = false,
+    Tooltip = "Also aim at mobs in workspace.Entities",
+    Callback = function(Value)
+        Settings.MobCompatibility = Value
+    end
+})
+
+
+
+
+
+
+
+
+
+
+local RightGroupBox = Tabs.Main:AddRightGroupbox('Local Player')
+
+
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local LocalPlayer = Players.LocalPlayer
+
+local SpeedSettings = {
+    Enabled = false,
+    WalkSpeed = 120,
+    OriginalWalkSpeed = nil
+}
+
+local NoClipSettings = {
+    Enabled = false
+}
+
+local FlySettings = {
+    Enabled = false,
+    Speed = 50,
+    BodyVelocity = nil,
+    Keys = {W=false, A=false, S=false, D=false}
+}
+
+local function getHumanoid()
+    return LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+end
+
+local function getHumanoidRootPart()
+    return LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+end
+
+local function setNoClip(enabled)
+    local character = LocalPlayer.Character
+    if not character then return end
+    for _, part in pairs(character:GetChildren()) do
+        if part:IsA("BasePart") then
+            part.CanCollide = not enabled
+        end
+    end
+end
+
+local function startFly()
+    local hrp = getHumanoidRootPart()
+    if hrp and not FlySettings.BodyVelocity then
+        local velocity = Instance.new("BodyVelocity")
+        velocity.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+        velocity.Velocity = Vector3.new(0,0,0)
+        velocity.Parent = hrp
+        FlySettings.BodyVelocity = velocity
+    end
+end
+
+local function stopFly()
+    if FlySettings.BodyVelocity then
+        FlySettings.BodyVelocity:Destroy()
+        FlySettings.BodyVelocity = nil
+    end
+end
+
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed then return end
+    if FlySettings.Keys[input.KeyCode.Name] ~= nil then
+        FlySettings.Keys[input.KeyCode.Name] = true
+    end
+end)
+
+UserInputService.InputEnded:Connect(function(input, gameProcessed)
+    if gameProcessed then return end
+    if FlySettings.Keys[input.KeyCode.Name] ~= nil then
+        FlySettings.Keys[input.KeyCode.Name] = false
+    end
+end)
+
+RunService.RenderStepped:Connect(function(delta)
+    local humanoid = getHumanoid()
+    local hrp = getHumanoidRootPart()
+
+    if SpeedSettings.Enabled and humanoid then
+        humanoid.WalkSpeed = SpeedSettings.WalkSpeed
+    end
+
+    if NoClipSettings.Enabled and LocalPlayer.Character then
+        setNoClip(true)
+    end
+
+    if FlySettings.Enabled and FlySettings.BodyVelocity and hrp then
+        local cam = workspace.CurrentCamera
+        local moveDirection = Vector3.new(
+            (FlySettings.Keys.D and 1 or 0) - (FlySettings.Keys.A and 1 or 0),
+            0,
+            (FlySettings.Keys.S and 1 or 0) - (FlySettings.Keys.W and 1 or 0)
+        )
+
+        if moveDirection.Magnitude > 0 then
+            moveDirection = (cam.CFrame:VectorToWorldSpace(moveDirection)).Unit
+        end
+
+        FlySettings.BodyVelocity.Velocity = moveDirection * FlySettings.Speed
+    end
+end)
+
+RightGroupBox:AddToggle('SpeedToggle', {
+    Text = 'Enable Speed',
+    Default = false,
+    Callback = function(value)
+        SpeedSettings.Enabled = value
+        local humanoid = getHumanoid()
+        if humanoid then
+            if value then
+                if not SpeedSettings.OriginalWalkSpeed then
+                    SpeedSettings.OriginalWalkSpeed = humanoid.WalkSpeed
+                end
+                humanoid.WalkSpeed = SpeedSettings.WalkSpeed
+            else
+                humanoid.WalkSpeed = SpeedSettings.OriginalWalkSpeed or 16
+            end
+        end
+    end
+})
+
+RightGroupBox:AddSlider('SpeedSlider', {
+    Text = 'Walk Speed',
+    Default = SpeedSettings.WalkSpeed,
+    Min = 16,
+    Max = 500,
+    Rounding = 1,
+    Callback = function(value)
+        SpeedSettings.WalkSpeed = value
+        local humanoid = getHumanoid()
+        if SpeedSettings.Enabled and humanoid then
+            humanoid.WalkSpeed = value
+        end
+    end
+})
+
+RightGroupBox:AddToggle('NoClipToggle', {
+    Text = 'Enable NoClip',
+    Default = false,
+    Callback = function(value)
+        NoClipSettings.Enabled = value
+        setNoClip(value)
+    end
+})
+
+RightGroupBox:AddToggle('FlyToggle', {
+    Text = 'Enable Fly',
+    Default = false,
+    Callback = function(value)
+        FlySettings.Enabled = value
+        if value then
+            startFly()
+        else
+            stopFly()
+        end
+    end
+})
+
+RightGroupBox:AddSlider('FlySpeedSlider', {
+    Text = 'Fly Speed',
+    Default = FlySettings.Speed,
+    Min = 10,
+    Max = 200,
+    Rounding = 1,
+    Callback = function(value)
+        FlySettings.Speed = value
+    end
+})
+
+LocalPlayer.CharacterAdded:Connect(function(character)
+    character:WaitForChild("HumanoidRootPart")
+    local humanoid = character:FindFirstChildOfClass("Humanoid")
+
+    if SpeedSettings.Enabled and humanoid then
+        SpeedSettings.OriginalWalkSpeed = humanoid.WalkSpeed
+        humanoid.WalkSpeed = SpeedSettings.WalkSpeed
+    end
+
+    if NoClipSettings.Enabled then
+        setNoClip(true)
+    end
+
+    if FlySettings.Enabled then
+        FlySettings.BodyVelocity = nil
+        startFly()
+    end
+end)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+--//DONT TOUCH//--
+--//DONT TOUCH//--
+--//DONT TOUCH//--
+--//DONT TOUCH//--
+--//DONT TOUCH//--
+--//DONT TOUCH//--
+--//DONT TOUCH//--
+--//DONT TOUCH//--
+--//DONT TOUCH//--
+--//DONT TOUCH//--
+--//DONT TOUCH//--
+--//DONT TOUCH//--
+--//DONT TOUCH//--
+Library:SetWatermarkVisibility(true)
+local FrameTimer = tick()
+local FrameCounter = 0
+local FPS = 60
+
+local WatermarkConnection = game:GetService('RunService').RenderStepped:Connect(function()
+    FrameCounter += 1
+
+    if (tick() - FrameTimer) >= 1 then
+        FPS = FrameCounter
+        FrameTimer = tick()
+        FrameCounter = 0
+    end
+
+    Library:SetWatermark(('Footsmelling OPEN SOURCE | %s fps | %s ms'):format(
+        math.floor(FPS),
+        math.floor(game:GetService('Stats').Network.ServerStatsItem['Data Ping']:GetValue())
+    ))
+end)
+
+Library.KeybindFrame.Visible = true
+
+Library:OnUnload(function()
+    WatermarkConnection:Disconnect()
+    print('Unloaded!')
+    Library.Unloaded = true
+end)
+
+
+local MenuGroup = Tabs['UI Settings']:AddLeftGroupbox('Menu')
+
+
+
+MenuGroup:AddButton('Rejoin Server', function()
+    local TeleportService = game:GetService("TeleportService")
+    TeleportService:Teleport(game.PlaceId, game.Players.LocalPlayer)
+end)
+
+MenuGroup:AddButton('Copy PlaceId', function()
+    setclipboard(tostring(game.PlaceId))
+end)
+MenuGroup:AddButton('Unload', function() Library:Unload() end)
+MenuGroup:AddLabel('Menu bind'):AddKeyPicker('MenuKeybind', { Default = 'End', NoUI = true, Text = 'Menu keybind' })
+
+Library.ToggleKeybind = Options.MenuKeybind
+
+ThemeManager:SetLibrary(Library)
+SaveManager:SetLibrary(Library)
+
+SaveManager:IgnoreThemeSettings()
+SaveManager:SetIgnoreIndexes({ 'MenuKeybind' })
+
+ThemeManager:SetFolder('Footsmelling')
+SaveManager:SetFolder('Footsmelling/TypeSoul')
+
+SaveManager:BuildConfigSection(Tabs['UI Settings'])
+ThemeManager:ApplyToTab(Tabs['UI Settings'])
+
+SaveManager:LoadAutoloadConfig()
+
+
